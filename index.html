@@ -299,6 +299,8 @@ main{display:flex;flex-direction:column;flex:1}
   .round::after{background:#ff008f}
 }
 #gamesModal [hidden]{display:none}
+#roundScoringForm input{width:86px;margin:0;text-align:center;flex:none}
+#roundScoringForm section + section{margin-top:16px}
 </style>
 </head>
 
@@ -314,7 +316,7 @@ main{display:flex;flex-direction:column;flex:1}
   <details class="app-menu" id="appMenu">
     <summary aria-label="Menu"><span class="menu-toggle" aria-hidden="true"><i></i><i></i><i></i></span></summary>
     <nav class="menu-items" aria-label="Game controls">
-      <button onclick="openTeamChooser('scores')"><svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg>Add Scores</button>
+      <button onclick="openRoundScoring()"><svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg>Add Scores</button>
       <button onclick="openTeamChooser('history')"><svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Round History</button>
       <button onclick="openRules()"><svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6c-3-3-6-3-10-2v15c4-1 7-1 10 2 3-3 6-3 10-2V4c-4-1-7-1-10 2v15"/></svg>Game Rules</button>
       <button onclick="openTeamChooser('manage')">Manage Teams</button>
@@ -326,7 +328,7 @@ main{display:flex;flex-direction:column;flex:1}
           <button onclick="addTeam()">Add Team</button>
           <button onclick="openStats()">Stats</button>
           <button onclick="askResetRound()">Reset Round</button>
-          <button onclick="askEndRound()">End Round</button>
+          <button onclick="openRoundScoring()">End Round</button>
         </div>
       </details>
     </nav>
@@ -342,7 +344,7 @@ main{display:flex;flex-direction:column;flex:1}
 <div class="list" id="teams"></div>
 
 <div class="controls">
-  <button class="end" id="endBtn" onclick="askEndRound()">End Round</button>
+  <button class="end" id="endBtn" onclick="openRoundScoring()">End Round</button>
 </div>
 
 <div class="gameover" id="gameOver">
@@ -433,24 +435,18 @@ main{display:flex;flex-direction:column;flex:1}
   </div>
 </div>
 
-<!-- Score Sheet Modal -->
+<!-- Round Scoring -->
 <div class="modal" id="sheetModal">
   <div class="modalbox score-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-    <h3 id="sheetTitle">Score</h3>
+    <h3 id="sheetTitle">Score Round</h3>
     <div class="hint" id="sheetHint"></div>
-    <div class="sheet-scroll">
-      <div id="sheetBody"></div>
-      <div class="seclabel">Card Count</div>
-      <div class="cardsgrid">
-        <input id="playedInput" type="number" inputmode="numeric" aria-label="Points played" placeholder="Played (+)">
-        <input id="leftInput" type="number" inputmode="numeric" aria-label="Points left" placeholder="Left (−)">
+    <form id="roundScoringForm" class="score-sheet">
+      <div class="sheet-scroll" id="sheetBody"></div>
+      <div class="sheet-footer">
+        <button type="button" id="roundScoringBack">Cancel</button>
+        <button type="submit" class="primary" id="roundScoringNext"></button>
       </div>
-    </div>
-    <div class="sheet-footer">
-      <div class="sheettotal" id="sheetTotal">+0</div>
-      <button onclick="closeModals()">Cancel</button>
-      <button class="primary" onclick="applySheet()">Add to Round</button>
-    </div>
+    </form>
   </div>
 </div>
 
@@ -624,7 +620,7 @@ function render(){
       <div class="team-details">
         <button class="name" onclick="openTeam(${i})">${esc(t.name)}</button>
       </div>
-      <button class="score" onclick="${state.finished?"openLog":"openSheet"}(${i})">
+      <button class="score" onclick="${state.finished?"openLog":"openRoundScoring"}(${i})">
         <span>${fmt(grand(t))}</span>
         <small>${state.finished?"View log":`This round: ${fmt(rs)} · Tap to score`}</small>
       </button>
@@ -636,7 +632,7 @@ function render(){
     teams.appendChild(row);
   });
 
-  endBtn.textContent = state.round>=state.rules.rounds && !state.finished ? "Finish Game" : "End Round";
+  endBtn.textContent = "Score Round";
   endBtn.style.display = state.finished ? "none" : "";
 
   if(state.finished){
@@ -699,7 +695,6 @@ function renderColorGrid(){
 }
 
 /* ---------- Score sheet ---------- */
-let sheet={};
 function sheetLines(){
   const r=state.rules,L=[];
   L.push({k:"clean",label:"Clean Book",pts:r.clean});
@@ -710,84 +705,90 @@ function sheetLines(){
   if(r.on.red3)   L.push({k:"red3",label:"Red 3 Caught",pts:r.red3});
   return L;
 }
-function openSheet(i){
-  if(state.finished)return;
-  state.active=i;
-  sheet={counts:{},goout:false};
-  sheetHint.textContent=`${state.teams[i].name} — Round ${state.round}`;
-  playedInput.value=""; leftInput.value="";
-  buildSheet();
-  sheetModal.style.display="flex";
-}
-function buildSheet(){
-  const r=state.rules;
-  let html=`<div class="seclabel">Books &amp; Bonuses</div>`;
-  sheetLines().forEach(l=>{
-    const c=sheet.counts[l.k]||0;
-    html+=`
-    <div class="steprow">
-      <div class="lab">${l.label}<small>${l.pts>=0?"+":""}${fmt(l.pts)} each</small></div>
-      <button class="stepbtn" onclick="bump('${l.k}',-1)">−</button>
-      <div class="count" id="cnt_${l.k}">${c}</div>
-      <button class="stepbtn" onclick="bump('${l.k}',1)">+</button>
-    </div>`;
-  });
-  if(r.on.goout){
-    html+=`
-    <div class="togglerow${sheet.goout?" on":""}" id="gooutRow" onclick="toggleGoOut()">
-      <div class="box">${sheet.goout?"✓":""}</div>
-      <div class="lab">Went Out First<small>+${fmt(r.goout)}</small></div>
-    </div>`;
-  }
-  sheetBody.innerHTML=html;
-  updateSheetTotal();
-}
-function bump(k,d){
-  sheet.counts[k]=Math.max(0,(sheet.counts[k]||0)+d);
-  document.getElementById("cnt_"+k).textContent=sheet.counts[k];
-  updateSheetTotal();
-}
-function toggleGoOut(){
-  sheet.goout=!sheet.goout;
-  const row=document.getElementById("gooutRow");
-  row.classList.toggle("on",sheet.goout);
-  row.querySelector(".box").textContent=sheet.goout?"✓":"";
-  updateSheetTotal();
-}
-function sheetSum(){
-  const r=state.rules;
-  let sum=0;
-  sheetLines().forEach(l=>{ sum+=(sheet.counts[l.k]||0)*l.pts; });
-  if(r.on.goout&&sheet.goout) sum+=r.goout;
-  sum+=(+playedInput.value||0)-(+leftInput.value||0);
-  return sum;
-}
-function updateSheetTotal(){
-  const s=sheetSum();
-  sheetTotal.textContent=(s>=0?"+":"")+fmt(s);
-  sheetTotal.classList.toggle("neg",s<0);
-}
-playedInput.addEventListener("input",updateSheetTotal);
-leftInput.addEventListener("input",updateSheetTotal);
 
-function roundReady(){
-  return state.teams.every(t=>t.entries.length>0 || t.zeroScore===true);
-}
-function applySheet(){
-  const wasReady=roundReady();
-  const r=state.rules,t=state.teams[state.active];
-  sheetLines().forEach(l=>{
-    const c=sheet.counts[l.k]||0;
-    if(c) t.entries.push({id:eid(),label:c>1?`${l.label} ×${c}`:l.label,pts:c*l.pts});
+const roundStages=["Books & Bonuses","Negatives","Individual Card Points","Review Round"];
+let roundStage=0;
+let roundDraft=[];
+function roundFields(stage){
+  const rules=state.rules;
+  const fields=sheetLines();
+  if(rules.on.goout)fields.push({k:"goout",label:"Went Out First",pts:rules.goout,max:1});
+  fields.push({k:"left",label:"Points Left in Hand or Foot",pts:-1},
+    {k:"played",label:"Individual Card Points Played",pts:1});
+  return fields.filter(field=>{
+    if(stage===2)return field.k==="played";
+    return field.k!=="played" && (stage===1 ? field.pts<0 || field.k==="red3" : field.pts>=0 && field.k!=="red3");
   });
-  if(r.on.goout&&sheet.goout) t.entries.push({id:eid(),label:"Went out first",pts:r.goout});
-  const p=+playedInput.value||0, lft=+leftInput.value||0;
-  if(p) t.entries.push({id:eid(),label:"Cards played",pts:p});
-  if(lft) t.entries.push({id:eid(),label:"Cards left",pts:-lft});
-  if(!t.entries.length && (playedInput.value!=="" || leftInput.value!=="")) t.zeroScore=true;
-  save();closeModals();render();
-  if(!wasReady && roundReady()) askEndRound();
 }
+function openRoundScoring(teamIndex){
+  if(state.finished){
+    openTeamChooser("history");
+    return;
+  }
+  closeModals();
+  roundDraft=state.teams.map(()=>({}));
+  roundStage=0;
+  renderRoundScoring();
+  sheetModal.style.display="flex";
+  if(Number.isInteger(teamIndex))document.getElementById("round-team-"+teamIndex)?.scrollIntoView({block:"nearest"});
+}
+function draftRoundEntries(index){
+  return [0,1,2].flatMap(stage=>roundFields(stage).flatMap(field=>{
+    const count=roundDraft[index][field.k]||0;
+    if(!count)return [];
+    const label=field.k==="played"?"Cards played":field.k==="left"?"Cards left":
+      count>1?field.label+" ×"+count:field.label;
+    return [{label,pts:count*field.pts}];
+  }));
+}
+function renderRoundScoring(){
+  document.getElementById("sheetTitle").textContent=roundStages[roundStage];
+  sheetHint.textContent="Round "+state.round+" · Step "+(roundStage+1)+" of "+roundStages.length;
+  const back=document.getElementById("roundScoringBack");
+  const next=document.getElementById("roundScoringNext");
+  const review=roundStage===3;
+  back.textContent=roundStage?"Back":"Cancel";
+  next.textContent=review?(state.round>=state.rules.rounds?"Confirm & Finish Game":"Confirm & End Round"):
+    ["Confirm Books","Confirm Negatives","Confirm Card Points"][roundStage];
+  sheetBody.innerHTML=state.teams.map((team,i)=>{
+    const existing=team.entries;
+    const added=draftRoundEntries(i);
+    const content=review?
+      [...existing,...added].map(entry=>`<div class="steprow"><span class="lab">${esc(entry.label)}</span><strong>${fmt(entry.pts)}</strong></div>`).join("")+
+      `<div class="steprow"><strong class="lab">Round total</strong><strong>${fmt(roundSum(team)+added.reduce((sum,entry)=>sum+entry.pts,0))}</strong></div>`:
+      roundFields(roundStage).map(field=>`<label class="steprow">
+        <span class="lab">${field.label}${["left","played"].includes(field.k)?"":`<small>${fmt(field.pts)} each</small>`}</span>
+        <input type="number" inputmode="numeric" min="0" step="1" ${field.max?"max="+field.max:""}
+          data-team="${i}" data-field="${field.k}" placeholder="0" value="${roundDraft[i][field.k]||""}">
+      </label>`).join("");
+    return `<section id="round-team-${i}"><h4 class="seclabel">${esc(team.name)}</h4>${content}</section>`;
+  }).join("");
+  if(review)sheetBody.insertAdjacentHTML("afterbegin",'<p class="hint">Use Back to correct any new entries before confirming.</p>');
+  else if(state.teams.some(team=>team.entries.length))sheetBody.insertAdjacentHTML("afterbegin",'<p class="hint">Enter only points you haven’t recorded yet. Review includes points already logged.</p>');
+  sheetBody.scrollTop=0;
+}
+document.getElementById("roundScoringBack").onclick=()=>{
+  if(!roundStage){closeModals();return;}
+  roundStage--;
+  renderRoundScoring();
+};
+sheetBody.addEventListener("input",event=>{
+  const {team,field}=event.target.dataset;
+  if(field)roundDraft[team][field]=event.target.valueAsNumber;
+});
+document.getElementById("roundScoringForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  if(roundStage<3){
+    roundStage++;
+    renderRoundScoring();
+    return;
+  }
+  if(state.finished)return;
+  state.teams.forEach((team,i)=>{
+    team.entries.push(...draftRoundEntries(i).map(entry=>({...entry,id:eid()})));
+  });
+  endScoredRound();
+});
 
 /* ---------- Log ---------- */
 function openLog(i){
@@ -839,26 +840,19 @@ function askResetRound(){
     save();closeModals();render();
   });
 }
-function askEndRound(){
-  if(state.finished)return;
-  const last=state.round>=state.rules.rounds;
-  confirmDlg(last?"Finish Game?":"End Round "+state.round+"?",
-    last?"Round scores will be banked and the winner declared."
-        :"Round scores will be banked and Round "+(state.round+1)+" will begin.",
-    ()=>{
-      state.teams.forEach(t=>{
-        const rs=roundSum(t);
-        t.history.push({n:state.round,total:rs,entries:t.entries});
-        t.total+=rs; t.entries=[];
-        delete t.zeroScore;
-      });
-      if(state.round<state.rules.rounds) state.round++;
-      else{
-        state.finished=true;
-        recordFinishedGame();
-      }
-      save();closeModals();render();
-    });
+function endScoredRound(){
+  state.teams.forEach(t=>{
+    const rs=roundSum(t);
+    t.history.push({n:state.round,total:rs,entries:t.entries});
+    t.total+=rs; t.entries=[];
+    delete t.zeroScore;
+  });
+  if(state.round<state.rules.rounds) state.round++;
+  else{
+    state.finished=true;
+    recordFinishedGame();
+  }
+  save();closeModals();render();
 }
 function askNewGame(){
   confirmDlg("New Game?","Start fresh with the same teams and rules. Any scored game will be saved.",()=>{
@@ -1127,7 +1121,7 @@ function openTeamChooser(mode){
       closeModals();
       if(manage)openTeam(i);
       else if(history)openLog(i);
-      else openSheet(i);
+      else openRoundScoring(i);
     };
     list.appendChild(button);
   });
